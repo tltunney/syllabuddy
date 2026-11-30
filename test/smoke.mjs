@@ -29,13 +29,13 @@ for (const scheme of ['light', 'dark']) {
   await p.locator('.panel').screenshot({ path: out(`./grades-${scheme}.png`) });
   await R.locator('nav button[data-tab="files"]').click();
   await p.waitForFunction(() => !document.querySelector('#syllabuddy-panel').shadowRoot.querySelector('#body').innerText.includes('Finding files'), null, { timeout: 15000 });
-  log('files:', (await R.locator('.cset:has-text("MGT 3900") .meta').first().innerText()));
-  const z = await dl(() => R.locator('.cset:has-text("MGT 3900") [data-zip]').click()); copyFileSync(await z.path(), out('./class.zip'));
+  log('files:', (await R.locator('.cset:has-text("HIST 2100") .meta').first().innerText()));
+  const z = await dl(() => R.locator('.cset:has-text("HIST 2100") [data-zip]').click()); copyFileSync(await z.path(), out('./class.zip'));
   await p.locator('.panel').screenshot({ path: out(`./files-${scheme}.png`) });
   await R.locator('#gear').click();
-  await R.locator('.cset:has(.meta:text("QAMO 2010-005 Fall 2026 Intro to Bus Econ")) [data-show]').uncheck();
+  await R.locator('.cset:has(.meta:text("ECON 2010-002 Fall 2026 Principles of Economics")) [data-show]').uncheck();
   await R.locator('#gear').click(); await R.locator('nav button[data-tab="due"]').click();
-  log('hide QAMO → gone from chips:', !(await R.locator('.chips').innerText()).includes('QAMO'));
+  log('hide ECON → gone from chips:', !(await R.locator('.chips').innerText()).includes('ECON'));
   await R.locator('#gear').click(); await p.locator('.panel').screenshot({ path: out(`./settings-${scheme}.png`) });
   console.log(scheme, 'errors:', errs.length ? errs : 'none');
   await ctx.close();

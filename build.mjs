@@ -5,7 +5,7 @@ import { minify } from 'terser';
 
 const here = p => new URL(p, import.meta.url);
 const src = await readFile(here('./src/syllabuddy.js'), 'utf8');
-const { code } = await minify(src, { compress: true, mangle: true, format: { comments: false } });
+const { code } = await minify(src, { compress: { passes: 3, unsafe_arrows: true }, mangle: true, format: { comments: false } });
 // Only escape what would break a URL (%, #, line breaks); keeps the bookmark well under browser limits.
 const bookmarklet = 'javascript:' + code.replace(/[%#\r\n\t]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
 const attr = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

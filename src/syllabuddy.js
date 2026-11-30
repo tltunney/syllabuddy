@@ -378,6 +378,7 @@
     const gear = $('#gear'); // ⚙ opens Settings; clicking it again goes back
     gear.className = tab === 'settings' ? 'on' : '';
     gear.onclick = () => {
+      store.set('welcomed', true);
       if (tab === 'settings') store.set('tab', store.get('lastTab', 'due'));
       else { store.set('lastTab', tab); store.set('tab', 'settings'); }
       render();
@@ -465,6 +466,7 @@
     }).join('')}</div>`;
     html += `<div class="row" style="margin-top:12px"><span class="muted">Show</span><div class="filters">${[1, 2, 3, 4].map(w =>
       `<button data-w="${w}" class="${w === weeks ? 'on' : ''}" title="Through Sunday, ${esc(sundayOf(w))}">${w} wk${w > 1 ? 's' : ''}</button>`).join('')}</div></div>`;
+    if (!store.get('welcomed', false)) html += `<div class="undo" id="welcomeTip">👋 <span style="flex:1">New here? Pick your school's GPA scale and hide classes you don't need in <b>⚙ Settings</b>.</span> <button id="welcome">Got it</button></div>`;
     if (lastDone && checked.has(lastDone.k) && !showDone) html += `<div class="undo">✓ <b>${esc(lastDone.t)}</b> marked done <button id="undo">Undo</button></div>`;
 
     // One list, week by week: earlier days this week, Today, then the rest.
@@ -507,6 +509,8 @@
       if (cb.checked) { checked.add(cb.dataset.k); lastDone = { k: cb.dataset.k, t: cb.dataset.t }; } else { checked.delete(cb.dataset.k); lastDone = null; }
       saveChecked(); renderDue();
     });
+    const welcome = $('#welcome');
+    if (welcome) welcome.onclick = () => { store.set('welcomed', true); $('#welcomeTip').remove(); };
     const undo = $('#undo');
     if (undo) undo.onclick = () => { checked.delete(lastDone.k); lastDone = null; saveChecked(); renderDue(); };
     $$('[data-del]').forEach(b => b.onclick = () => { store.set('custom', store.get('custom', []).filter(t => t.id !== b.dataset.del)); renderDue(); });
@@ -682,21 +686,49 @@
   }
 
   // ---------- Grades tab ----------
-  // GPA points per letter. University of Utah (registrar / Policy 6-100): no A+, and E (or EU) = 0.0 instead of F.
-  const GPA_SCALES = {
-    standard: { 'A+': 4, A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7, 'C+': 2.3, C: 2, 'C-': 1.7, 'D+': 1.3, D: 1, 'D-': 0.7, F: 0 },
-    utah: { A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7, 'C+': 2.3, C: 2, 'C-': 1.7, 'D+': 1.3, D: 1, 'D-': 0.7, E: 0 },
+  const LETTER_ORDER = ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'D-', 'E', 'F'];
+  // GPA scales. Students pick theirs in ⚙ Settings, or enter their own school's under "Custom (my school)".
+  const STD = { 'A+': 4, A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7, 'C+': 2.3, C: 2, 'C-': 1.7, 'D+': 1.3, D: 1, 'D-': 0.7, F: 0 };
+  const GPA_PRESETS = {
+    standard: { name: 'Standard 4.0', note: 'A+ and A = 4.0, A- 3.7, B+ 3.3 … D- 0.7, F 0.0. Used by most US colleges.', points: STD },
+    aplus43: { name: '4.0 with A+ = 4.3', note: 'Like Standard, but an A+ is worth 4.3.', points: { ...STD, 'A+': 4.3 } },
+    simple: { name: 'No plus/minus', note: 'A 4, B 3, C 2, D 1, F 0. A- counts as A, B+ as B, and so on.', points: { A: 4, B: 3, C: 2, D: 1, F: 0 } },
+    utah: { name: 'University of Utah', note: 'No A+, and the failing grade is E = 0.0 (U of U Policy 6-100).',
+      points: { A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7, 'C+': 2.3, C: 2, 'C-': 1.7, 'D+': 1.3, D: 1, 'D-': 0.7, E: 0 } },
   };
-  const scaleName = () => store.get('gpaScale', /utah/i.test(location.host) ? 'utah' : 'standard');
-  const scale = () => GPA_SCALES[scaleName()];
+  const scaleName = () => {
+    const s = store.get('gpaScale', null);
+    return s === 'custom' || GPA_PRESETS[s] ? s : /utah/i.test(location.host) ? 'utah' : 'standard';
+  };
+  const customScale = () => store.get('gpaCustom', null); // { name, points: {letter: number}, cutoffs: {letter: lowest %} }
+  const isNum = v => v !== '' && v != null && !isNaN(+v);
+  function scale() {
+    if (scaleName() === 'custom') {
+      const pts = {};
+      for (const L of LETTER_ORDER) if (isNum(customScale()?.points?.[L])) pts[L] = +customScale().points[L];
+      if (Object.keys(pts).length) return pts;
+    }
+    return (GPA_PRESETS[scaleName()] || GPA_PRESETS.standard).points;
+  }
+  const scaleLabel = () => scaleName() === 'custom' ? (customScale()?.name || 'my school') : GPA_PRESETS[scaleName()].name;
+  // Fit any letter to the chosen scale: A+ → A where there's no A+, B+ → B on a no-plus/minus scale,
+  // and F / E / EU → whichever failing letter the scale uses.
   function normLetter(L) {
     L = String(L || '').trim().toUpperCase().replace(/[−–]/g, '-');
-    if (scaleName() === 'utah') return L === 'A+' ? 'A' : L === 'F' || L === 'EU' ? 'E' : L;
-    return L === 'E' || L === 'EU' ? 'F' : L;
+    const pts = scale();
+    if (L in pts) return L;
+    if (['E', 'EU', 'F', 'WF', 'UW'].includes(L)) return 'E' in pts ? 'E' : 'F' in pts ? 'F' : L;
+    const base = L.replace(/[+-]$/, '');
+    return base in pts ? base : L;
   }
   const points = L => scale()[normLetter(L)];
-  const LETTER_ORDER = ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'D-', 'E', 'F'];
   const DEFAULT_CUTOFFS = [[93, 'A'], [90, 'A-'], [87, 'B+'], [83, 'B'], [80, 'B-'], [77, 'C+'], [73, 'C'], [70, 'C-'], [67, 'D+'], [63, 'D'], [60, 'D-']];
+  // Percentage cutoffs used when a class has no letter in Canvas and no scale in its syllabus (custom scales can set their own).
+  function defaultCutoffs() {
+    const c = scaleName() === 'custom' ? customScale()?.cutoffs || {} : {};
+    const list = LETTER_ORDER.filter(L => isNum(c[L])).map(L => [+c[L], L]).sort((x, y) => y[0] - x[0]);
+    return list.length ? list : DEFAULT_CUTOFFS;
+  }
 
   // A class's own grading scale, read from its syllabus ("A 94–100", "A-: 90%", "93-100 = A", "90% and above A-").
   // Only trusted if it looks like a real scale: 4+ letters including A, cutoffs falling steadily, A's cutoff 80–100.
@@ -724,12 +756,12 @@
     return result;
   }
   const canvasLetter = g => g.letter && points(g.letter) != null ? g.letter : null;
-  const scaleSource = g => canvasLetter(g) ? 'Canvas' : syllabusCutoffs(g.courseId) ? 'syllabus scale' : 'standard scale';
+  const scaleSource = g => canvasLetter(g) ? 'Canvas' : syllabusCutoffs(g.courseId) ? 'syllabus scale' : 'default cutoffs';
   function letterFor(g) { // Canvas's letter (the instructor's scheme) → the syllabus scale → a standard scale
     if (g.hidden) return null;
     if (canvasLetter(g)) return normLetter(g.letter);
     if (g.score == null) return null;
-    return normLetter((syllabusCutoffs(g.courseId) || DEFAULT_CUTOFFS).find(([m]) => g.score >= m)?.[1] || 'F');
+    return normLetter((syllabusCutoffs(g.courseId) || defaultCutoffs()).find(([m]) => g.score >= m)?.[1] || 'F');
   }
   function trend(g) {
     const s = g.graded.filter(a => !a.excused && a.points > 0 && a.score != null);
@@ -751,7 +783,7 @@
       }
       return cr ? (pts / cr).toFixed(2) : '—';
     };
-    let html = `<div class="gpa"><b id="gpa">${gpa()}</b><span class="muted">estimated term GPA (${scaleName() === 'utah' ? 'U of U 4.0 scale' : '4.0 scale'})</span></div>
+    let html = `<div class="gpa"><b id="gpa">${gpa()}</b><span class="muted">estimated term GPA (${esc(scaleLabel())} scale)</span></div>
       <details class="add"><summary>GPA calculator · credits &amp; what-if grades</summary>
       <table class="calc"><tr><td class="muted">Class</td><td class="muted">Grade</td><td class="muted">Credits</td></tr>
       ${G.map(g => `<tr><td>${esc(DATA.info.get(g.courseId).label)}</td>
@@ -759,7 +791,7 @@
           <div class="meta" style="font-size:11px">${esc(scaleSource(g))}</div></td>
         <td><input type="number" min="0" max="12" step="0.5" data-cr="${esc(g.courseId)}" value="${credits[g.courseId] ?? 3}"></td></tr>`).join('')}
       </table><p class="muted">Pick a grade to see "what if". Set credits to 0 to leave a class out. Letters come from Canvas when your instructor set a
-      grading scheme, otherwise from the scale in the class syllabus, otherwise a standard 93/90/87 scale. Change the GPA scale in ⚙ Settings.</p></details>
+      grading scheme, otherwise from the scale in the class syllabus, otherwise your school's default cutoffs. Pick your school's GPA scale in ⚙ Settings.</p></details>
       <h2>Current grades</h2>`;
     if (!G.length) html += '<p class="empty">No classes with grades found.</p>';
     for (const g of G) {
@@ -1064,10 +1096,17 @@
       `<button class="sw${accent === c ? ' on' : ''}" data-acc="${c}" style="background:${c}" title="${c}"></button>`).join('')}<button data-acc="" style="font-size:11px">Reset</button></div>
       <div class="themerow" style="margin-top:8px"><span class="muted">Mode</span>${['auto', 'light', 'dark'].map(m =>
       `<button data-mode="${m}" class="${m === mode ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div>
-      <h2>GPA scale</h2><div class="themerow">${[['standard', 'Standard'], ['utah', 'University of Utah']].map(([k, t]) =>
-      `<button data-scale="${k}" class="${scaleName() === k ? 'on' : ''}">${t}</button>`).join('')}</div>
-      <p class="muted" style="margin:6px 0 0;font-size:12px">${scaleName() === 'utah' ? 'U of U: A 4.0, A- 3.7 … D- 0.7, E 0.0 (no A+).' : 'Standard: A+/A 4.0, A- 3.7 … D- 0.7, F 0.0.'}
-      Each class's letter comes from Canvas, or its syllabus scale.</p>
+      <h2>Your school's GPA scale</h2>
+      <select id="scale" style="width:100%">${[...Object.entries(GPA_PRESETS).map(([k, p]) => [k, p.name]), ['custom', 'Custom (my school)']].map(([k, t]) =>
+        `<option value="${k}" ${scaleName() === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <p class="muted" style="margin:6px 0 0;font-size:12px">${scaleName() === 'custom'
+        ? "Enter what each letter is worth at your school (your registrar or catalog lists this). Leave a letter blank if your school doesn't use it. \"Lowest %\" is only used for classes whose instructor didn't set a scale in Canvas or the syllabus."
+        : esc(GPA_PRESETS[scaleName()].note) + " Each class's letter comes from Canvas, or the scale in its syllabus."}</p>
+      ${scaleName() === 'custom' ? `<div class="themerow" style="margin-top:8px"><span class="muted">School</span><input type="text" id="cname" maxlength="40" placeholder="e.g. State University" value="${esc(customScale()?.name || '')}" style="flex:1"></div>
+        <table class="calc"><tr><td class="muted">Letter</td><td class="muted">GPA points</td><td class="muted">Lowest %</td></tr>
+        ${LETTER_ORDER.map(L => `<tr><td><b>${L}</b></td>
+          <td><input type="number" step="0.01" min="0" max="5" data-pts="${L}" value="${esc(customScale()?.points?.[L] ?? '')}"></td>
+          <td><input type="number" step="0.1" min="0" max="100" data-cut="${L}" value="${esc(customScale()?.cutoffs?.[L] ?? '')}"></td></tr>`).join('')}</table>` : ''}
       <h2>Saved data</h2><p class="muted" style="margin:0 0 6px">Your check-offs, own tasks and settings live only in this browser.</p>
       <button id="wipe">Reset everything</button>`;
     $('#body').innerHTML = html;
@@ -1079,7 +1118,18 @@
     $$('[data-reset]').forEach(b => b.onclick = () => { const o = entry(b.dataset.reset); delete o.name; delete o.color; save(); renderSettings(); });
     $$('[data-acc]').forEach(b => b.onclick = () => { store.set('accent', b.dataset.acc || null); applyTheme(); renderSettings(); });
     $$('[data-mode]').forEach(b => b.onclick = () => { store.set('mode', b.dataset.mode); applyTheme(); renderSettings(); });
-    $$('[data-scale]').forEach(b => b.onclick = () => { store.set('gpaScale', b.dataset.scale); renderSettings(); });
+    $('#scale').onchange = e => {
+      if (e.target.value === 'custom' && !customScale()) { // start the custom table from the scale you had picked
+        const pts = scale(), cut = Object.fromEntries(DEFAULT_CUTOFFS.map(([m, L]) => [L, m]).filter(([L]) => L in pts));
+        store.set('gpaCustom', { name: '', points: { ...pts }, cutoffs: { ...cut, ...('F' in pts ? { F: 0 } : { E: 0 }) } });
+      }
+      store.set('gpaScale', e.target.value); renderSettings();
+    };
+    const editCustom = fn => { const c = customScale() || { name: '', points: {}, cutoffs: {} }; fn(c); store.set('gpaCustom', c); };
+    const cname = $('#cname');
+    if (cname) cname.oninput = () => editCustom(c => { c.name = cname.value.trim(); });
+    $$('[data-pts]').forEach(i => i.oninput = () => editCustom(c => { c.points[i.dataset.pts] = i.value; }));
+    $$('[data-cut]').forEach(i => i.oninput = () => editCustom(c => { c.cutoffs[i.dataset.cut] = i.value; }));
     $('#wipe').onclick = () => {
       if (!confirm(`Reset all ${NAME} settings, check-offs and your own tasks in this browser?`)) return;
       try { Object.keys(localStorage).filter(k => k.startsWith(KEY)).forEach(k => localStorage.removeItem(k)); } catch {}
