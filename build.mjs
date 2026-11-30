@@ -56,4 +56,7 @@ const page = `<!doctype html>
 await mkdir(here('./dist/'), { recursive: true });
 await writeFile(here('./dist/bookmarklet.txt'), bookmarklet);
 await writeFile(here('./dist/install.html'), page);
+// The same page is the GitHub Pages site (https://tltunney.github.io/syllabuddy/), so people can drag the button without downloading.
+await mkdir(here('./docs/'), { recursive: true });
+await writeFile(here('./docs/index.html'), page);
 console.log(`bookmarklet: ${bookmarklet.length} chars · install page: ${page.length} chars`);

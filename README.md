@@ -15,7 +15,7 @@ No account, no extension, nothing to install. It works in Chrome, Edge, Firefox,
 
 ## Install
 
-1. Download [`dist/install.html`](dist/install.html) and open it in your browser.
+1. Go to **https://tltunney.github.io/syllabuddy/**
 2. Drag the **📚 Syllabuddy** button onto your bookmarks bar.
 3. Open your school's Canvas, log in, and click it.
 
